@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { Direction } from "~/data/markets";
 import { useSavedTickers } from "~/hooks/use-saved-tickers";
@@ -30,6 +30,35 @@ function WaveBackdrop() {
 
 type SortKey = "symbol" | "name" | "price" | "change" | "percent";
 type SortState = { key: SortKey; dir: "asc" | "desc" } | null;
+
+const SORT_STORAGE_KEY = "watchlist-sort";
+const SORT_KEYS: SortKey[] = ["symbol", "name", "price", "change", "percent"];
+
+// the last sort the visitor picked, or null if none / storage is unavailable
+function readStoredSort(): SortState {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SORT_STORAGE_KEY) ?? "null");
+    if (
+      parsed &&
+      SORT_KEYS.includes(parsed.key) &&
+      (parsed.dir === "asc" || parsed.dir === "desc")
+    ) {
+      return { key: parsed.key, dir: parsed.dir };
+    }
+  } catch {
+    // unreadable or blocked storage: fall back to the saved order
+  }
+  return null;
+}
+
+function writeStoredSort(sort: SortState) {
+  try {
+    if (sort) localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
+    else localStorage.removeItem(SORT_STORAGE_KEY);
+  } catch {
+    // storage blocked or full: the sort just won't be remembered
+  }
+}
 
 // the value each column sorts by; undefined (no quote yet) always sorts last
 function sortValue(
@@ -73,6 +102,11 @@ export function FinanceHome({
 
   // null keeps the list in the order it was saved (or showcased)
   const [sort, setSort] = useState<SortState>(null);
+  // localStorage only exists in the browser, so the saved sort is read after
+  // mount (reading it during render would mismatch the server's HTML)
+  useEffect(() => {
+    setSort(readStoredSort());
+  }, []);
   const sortedSymbols = useMemo(() => {
     if (!sort) return symbols;
     const factor = sort.dir === "asc" ? 1 : -1;
@@ -92,14 +126,14 @@ export function FinanceHome({
   // first click sorts in the column's natural direction (A-Z, biggest first),
   // the second reverses it, the third goes back to the saved order
   function sortBy(key: SortKey) {
-    setSort((current) => {
-      const natural = key === "symbol" || key === "name" ? "asc" : "desc";
-      if (current?.key !== key) return { key, dir: natural };
-      if (current.dir === natural) {
-        return { key, dir: natural === "asc" ? "desc" : "asc" };
-      }
-      return null;
-    });
+    const natural = key === "symbol" || key === "name" ? "asc" : "desc";
+    let next: SortState;
+    if (sort?.key !== key) next = { key, dir: natural };
+    else if (sort.dir === natural) {
+      next = { key, dir: natural === "asc" ? "desc" : "asc" };
+    } else next = null;
+    setSort(next);
+    writeStoredSort(next);
   }
 
   return (
